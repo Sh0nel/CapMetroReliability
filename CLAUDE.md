@@ -11,7 +11,23 @@ This is a portfolio project. I (Lucas) am an entry-level software engineer. Code
 - Stay small enough to ship an MVP in 3–4 weeks.
 
 ## Status
-Pre-MVP: the repo has only the README, LICENSE, .gitignore, and this file. Stack versions were settled on 2026-12-13 (see Tech stack). Next up: MVP step 1. Add a **Commands** section (build, test, run locally) once those exist.
+MVP step 1 (backend and frontend skeletons, local database, Flyway, CI) is done. Next up: MVP step 2, the real-time poller. Decide raw snapshot storage and the poll interval first (see Open decisions).
+
+## Commands
+Prerequisites: JDK 25, Node 24 (run `nvm use` in `frontend/`), and Docker running.
+
+| Task | Command |
+|---|---|
+| Run the backend (Spring Boot starts the compose database) | `cd backend && ./mvnw spring-boot:run` |
+| Backend build, all tests, and format check | `cd backend && ./mvnw verify` |
+| Run one backend test class | `cd backend && ./mvnw test -Dtest=ClassName` |
+| Format Java | `cd backend && ./mvnw spotless:apply` |
+| Frontend dev server (http://localhost:4200) | `cd frontend && npm start` |
+| Frontend tests, run once | `cd frontend && npm test -- --watch=false` |
+| Frontend lint / format | `cd frontend && npm run lint` / `npm run format` |
+| Frontend production build | `cd frontend && npm run build` |
+
+CI (`.github/workflows/ci.yml`) runs `mvnw verify`, plus the frontend's format check, lint, tests, and build, on every PR and every push to `main`.
 
 ## Data sources (all public, no API key)
 | Feed | Format | URL | Refresh |
@@ -43,11 +59,12 @@ Optional later: City of Austin open data (data.austintexas.gov) and the ATP Proj
 - **GTFS-RT parsing:** `gtfs-realtime-bindings` (Protobuf)
 - **Database:** PostgreSQL + PostGIS, schema migrations with Flyway
 - **Frontend:** Angular 22 (standalone components) on Node 24 LTS, map with Leaflet or MapLibre, charts with a lightweight library
-- **Testing:** JUnit (Jupiter, version managed by Spring Boot), Mockito, Testcontainers (real Postgres in integration tests), Angular unit tests
+- **Testing:** JUnit (Jupiter, version managed by Spring Boot), Mockito, Testcontainers (real Postgres in integration tests), Vitest for Angular unit tests
+- **Code quality:** Spotless with Palantir Java Format; angular-eslint and Prettier. CI enforces all of them (ADR 0002).
 - **Infra:** Docker + docker-compose for local dev, GitHub Actions CI, deploy to AWS
 - **Later:** Android client (Java) consuming the REST API
 
-Versions were chosen on 2026-12-13. Spring Boot 3.x lost free support on 2026-06-30. Boot 4.2 is supported until 2027-12-31, and Node 24 until 2028-04-30. Boot 4 moved to Jackson 3 and split auto-configuration into per-technology modules and starters, so check any Boot 3 tutorial against the Boot 4 docs. Record this choice as the first ADR in step 1.
+Why these versions, and what changed from the original plan: ADR 0001. In short, Spring Boot 3.x lost free support on 2026-06-30, and Boot 4.2 is supported until 2027-12-31. Boot 4 moved to Jackson 3 and split auto-configuration into per-technology modules and starters, so check any Boot 3 tutorial against the Boot 4 docs.
 
 ## Architecture
 ```
@@ -69,6 +86,9 @@ GTFS-RT feeds  ──► Poller (@Scheduled, every 30 s) ──► raw snapshot 
 Keep ingestion, domain logic, and API in separate packages (e.g. `ingest`, `gtfs`, `reliability`, `api`). Domain logic must be unit-testable without the network or a database. Inject `java.time.Clock` instead of calling `now()` directly.
 
 Repo layout: a monorepo with `backend/` (Spring Boot) and `frontend/` (Angular) at the root, plus `docs/adr/` for decision records.
+- Backend base package: `io.github.sh0nel.transit`. Feature packages (`ingest`, `gtfs`, `reliability`, `api`) go under it.
+- The local database is defined in `backend/compose.yaml`; Spring Boot's Docker Compose support starts it with the app. Tests use Testcontainers with the same `postgis/postgis` image tag (`TestcontainersConfiguration`). Change both together.
+- Flyway migrations go in `backend/src/main/resources/db/migration/` (`V1__description.sql`, …). There are none yet; Flyway logs "No migrations found" until step 2 adds the first.
 
 ## Domain rules to get right
 - **Time zone:** all schedule times are local to `America/Chicago`. Store timestamps in UTC; convert at the edges.
