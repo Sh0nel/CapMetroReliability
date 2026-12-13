@@ -11,7 +11,7 @@ This is a portfolio project. I (Lucas) am an entry-level software engineer. Code
 - Stay small enough to ship an MVP in 3–4 weeks.
 
 ## Status
-Pre-MVP: the repo has only the README, LICENSE, and this file. Next up: MVP step 1. Add a **Commands** section (build, test, run locally) once those exist.
+Pre-MVP: the repo has only the README, LICENSE, .gitignore, and this file. Stack versions were settled on 2026-12-13 (see Tech stack). Next up: MVP step 1. Add a **Commands** section (build, test, run locally) once those exist.
 
 ## Data sources (all public, no API key)
 | Feed | Format | URL | Refresh |
@@ -22,23 +22,32 @@ Pre-MVP: the repo has only the README, LICENSE, and this file. Next up: MVP step
 | GTFS-RT Trip Updates | Protobuf | https://data.texas.gov/download/rmk2-acnw/application%2Foctet-stream | ~15 s |
 | GTFS-RT Service Alerts | Protobuf | https://data.texas.gov/download/nusn-7fcn/application%2Foctet-stream | **Broken:** redirected to `data.texas.gov/login` on 2026-10-24. Not needed for MVP |
 
-Verify these URLs before relying on them; they may change. Last checked 2026-10-24: the static ZIP, both Vehicle Positions feeds, and Trip Updates returned 200. Optional later: City of Austin open data (data.austintexas.gov) and the ATP Project Connect GIS portal for light rail layers.
+Verify these URLs before relying on them; they may change. Last checked 2026-12-13: the static ZIP, both Vehicle Positions feeds, and Trip Updates returned 200, and Service Alerts still redirected to the login page.
+
+**How the URLs behave** (checked 2026-12-13):
+- Every `download` URL answers with a redirect. The real-time feeds redirect to a signed S3 URL that expires after 5 minutes. The poller's HTTP client must follow redirects (`java.net.http.HttpClient` doesn't by default; cover this in a test), and must not cache the redirect target.
+- The static ZIP is ~33 MB. Its `ETag` was the file's blob ID, which changes when a new file is published, so check it before downloading again.
+- The static dataset was last modified on 2026-11-11, after the `261007_1345` version noted below, so expect a newer `feed_version`.
+
+Optional later: City of Austin open data (data.austintexas.gov) and the ATP Project Connect GIS portal for light rail layers.
 
 **What the feeds actually contain** (checked 2026-10-24):
 - The static feed has **no `calendar.txt`**; service is defined entirely by `calendar_dates.txt`. `feed_info.txt` has `feed_version` (e.g. `261007_1345`) plus `feed_start_date` / `feed_end_date`.
 - `stop_times.txt` has ~840k rows; ~18k have times ≥ 24:00:00. `timepoint` is populated (~15% of rows are timepoints).
 - `shapes.txt` is ~117 MB. Simplify shapes before sending them to the map.
-- Vehicle Positions: trip-assigned vehicles carry `trip.tripId`, `trip.startDate`, `currentStopSequence`, `stopId`, and `currentStatus` (`STOPPED_AT` / `IN_TRANSIT_TO`). Many vehicles have no trip at all (98 of 291 in one Saturday-afternoon snapshot).
-- A Trip Updates snapshot is ~440 KB. Still unknown: whether stops a bus has already passed stay in the feed.
+- Vehicle Positions: trip-assigned vehicles carry `trip.tripId`, `trip.startDate`, `currentStopSequence`, `stopId`, and `currentStatus` (`STOPPED_AT` / `IN_TRANSIT_TO`). Many vehicles have no trip at all (98 of 291 in one Saturday-afternoon snapshot; 61 of 238 on a Sunday morning, 2026-12-13).
+- A Trip Updates snapshot is ~370–440 KB. Still unknown: whether stops a bus has already passed stay in the feed.
 
 ## Tech stack
-- **Backend:** Java 21, Spring Boot 3 (Web, Data JPA, Scheduling, Validation), Maven
+- **Backend:** Java 25 (LTS), Spring Boot 4.2 (Web, Data JPA, Scheduling, Validation), Maven via the Maven Wrapper (`mvnw`)
 - **GTFS-RT parsing:** `gtfs-realtime-bindings` (Protobuf)
 - **Database:** PostgreSQL + PostGIS, schema migrations with Flyway
-- **Frontend:** Angular (standalone components), map with Leaflet or MapLibre, charts with a lightweight library
-- **Testing:** JUnit 5, Mockito, Testcontainers (real Postgres in integration tests), Angular unit tests
+- **Frontend:** Angular 22 (standalone components) on Node 24 LTS, map with Leaflet or MapLibre, charts with a lightweight library
+- **Testing:** JUnit (Jupiter, version managed by Spring Boot), Mockito, Testcontainers (real Postgres in integration tests), Angular unit tests
 - **Infra:** Docker + docker-compose for local dev, GitHub Actions CI, deploy to AWS
 - **Later:** Android client (Java) consuming the REST API
+
+Versions were chosen on 2026-12-13. Spring Boot 3.x lost free support on 2026-06-30. Boot 4.2 is supported until 2027-12-31, and Node 24 until 2028-04-30. Boot 4 moved to Jackson 3 and split auto-configuration into per-technology modules and starters, so check any Boot 3 tutorial against the Boot 4 docs. Record this choice as the first ADR in step 1.
 
 ## Architecture
 ```
@@ -104,7 +113,7 @@ Recorded here so each one gets decided on purpose. Once decided, write a short A
 - **PostGIS for MVP:** only needed for shape simplification or position-based arrival inference. Running the PostGIS image is free; using spatial types adds Hibernate Spatial and complexity.
 
 ## Conventions
-- Work on feature branches; merge to `main` through PRs with a short description. CI must pass. (The local repo is currently on `master`: rename the branch or update this line.)
+- Work on feature branches; merge to `main` through PRs with a short description. CI must pass.
 - Small, focused commits with clear messages.
 - Record meaningful design decisions as short ADRs in `docs/adr/` (context, options, decision, consequences).
 - Every non-trivial domain function gets unit tests; repositories and the poller get Testcontainers integration tests.
