@@ -1,0 +1,23 @@
+# Local development database. Spring Boot's Docker Compose support starts it when you run
+# the app, so `docker compose up` isn't needed. Keep the image tag in step with
+# TestcontainersConfiguration so tests run against the same database version.
+services:
+  postgres:
+    image: 'postgis/postgis:18-3.7'
+    environment:
+      POSTGRES_DB: transit
+      POSTGRES_USER: transit
+      # A local-only default, not a real secret. Override it in backend/.env (see .env.example).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-transit-local-only}
+    ports:
+      # Bound to localhost only, so the dev database isn't reachable from your network.
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      # Postgres 18+ images keep their data under /var/lib/postgresql/<version>.
+      - postgres-data:/var/lib/postgresql
+    labels:
+      # The image isn't named "postgres", so tell Spring Boot what kind of service this is.
+      org.springframework.boot.service-connection: postgres
+
+volumes:
+  postgres-data:
